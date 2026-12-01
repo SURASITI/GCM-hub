@@ -23,6 +23,7 @@ const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
 let dbInstance;
 try {
   dbInstance = initializeFirestore(app, {
+    experimentalAutoDetectLongPolling: true,
     localCache: persistentLocalCache({
       tabManager: persistentMultipleTabManager()
     })
@@ -39,6 +40,7 @@ export const googleProvider = new GoogleAuthProvider();
 
 const rtdbInstances = new Map<string, Database>();
 export const RTDB_URL_STORAGE_KEY = 'gcmp_rtdb_url';
+export const DEFAULT_RTDB_URL = 'https://gen-lang-client-0975890740-default-rtdb.asia-southeast1.firebasedatabase.app';
 
 export function normalizeRtdbUrl(rawUrl: string | undefined | null): string | null {
   if (!rawUrl) return null;
@@ -67,7 +69,12 @@ export function getEnvOrLocalRtdbUrl(): string | null {
   } catch {
     // ignore
   }
-  return normalizeRtdbUrl(envUrl) || normalizeRtdbUrl(configUrl) || normalizeRtdbUrl(localUrl);
+  return (
+    normalizeRtdbUrl(envUrl) ||
+    normalizeRtdbUrl(configUrl) ||
+    normalizeRtdbUrl(localUrl) ||
+    DEFAULT_RTDB_URL
+  );
 }
 
 export function saveLocalRtdbUrl(url: string | null): void {
@@ -170,7 +177,7 @@ export async function testFirestoreConnection(): Promise<void> {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
     if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
+      console.warn('Firestore server check skipped (client offline or restricted transport); serving from cache/RTDB.');
     }
   }
 }

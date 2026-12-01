@@ -170,7 +170,9 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
   const [commentsLoading, setCommentsLoading] = useState<Record<string, boolean>>({});
   const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null);
   const [rtdbUrl, setRtdbUrl] = useState<string | null>(() => getEnvOrLocalRtdbUrl());
-  const [activeDataSource, setActiveDataSource] = useState<ActiveDataSource>('fallback');
+  const [activeDataSource, setActiveDataSource] = useState<ActiveDataSource>(() =>
+    getEnvOrLocalRtdbUrl() ? 'rtdb' : 'fallback'
+  );
 
   const cacheMetaRef = useRef<CacheMeta>({ lastFetchTime: null, quotaBlockedUntil: null });
   const rtdbUrlRef = useRef<string | null>(rtdbUrl);
@@ -335,8 +337,6 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let isMounted = true;
     const init = async () => {
-      testFirestoreConnection();
-
       const { projects: cachedProjects, meta } = await getCachedProjectsFromIDB();
       if (!isMounted) return;
 
@@ -360,6 +360,8 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
 
       if (meta.dataSource) {
         setActiveDataSource(meta.dataSource);
+      } else if (resolvedUrl) {
+        setActiveDataSource('rtdb');
       }
 
       const hasCached = !!(cachedProjects && cachedProjects.length > 0);
@@ -369,11 +371,19 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
       if (meta.lastFetchTime) {
         setLastSyncedAt(new Date(meta.lastFetchTime));
       }
-      if (!resolvedUrl && meta.quotaBlockedUntil && Date.now() < meta.quotaBlockedUntil) {
+
+      const isBlocked = !resolvedUrl && meta.quotaBlockedUntil && Date.now() < meta.quotaBlockedUntil;
+      if (isBlocked) {
         setIsQuotaExceeded(true);
       }
 
-      await fetchProjects(false, meta, hasCached, resolvedUrl);
+      if (!resolvedUrl && !isBlocked) {
+        testFirestoreConnection();
+      }
+
+      // If browser still holds pre-migration Firestore cache while RTDB is now active, refresh once from RTDB
+      const needsSwitchToRtdb = Boolean(resolvedUrl && meta.dataSource !== 'rtdb');
+      await fetchProjects(needsSwitchToRtdb, meta, hasCached, resolvedUrl);
     };
     init();
     return () => {
@@ -456,7 +466,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
     });
   }, [projects, user, guestId]);
 
-  const useRtdbForWrites = Boolean(rtdbUrlRef.current && activeDataSource === 'rtdb');
+  const useRtdbForWrites = Boolean(rtdbUrlRef.current && activeDataSource !== 'firestore');
 
   const toggleFavorite = async (id: string) => {
     const identifier = user ? user.uid : guestId;

@@ -562,20 +562,30 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
     return out;
   };
 
+  const isValidAppLogo = (value: unknown): value is string => {
+    if (typeof value !== 'string') return false;
+    const trimmed = value.trim();
+    return /^data:image\//i.test(trimmed) || /^https?:\/\/.+/i.test(trimmed);
+  };
+
   const addProject = async (newProjectData: any) => {
     if (!user) {
       throw new Error('You must be signed in to add projects.');
     }
 
+    if (!isValidAppLogo(newProjectData?.thumbnail)) {
+      throw new Error('กรุณาใส่รูป Logo แอป (อัปโหลดไฟล์หรือวางลิงก์รูปภาพ) | App Logo is required.');
+    }
+
     try {
       const compressedImages = await enforceImageLimits({
-        thumbnail: newProjectData.thumbnail,
+        thumbnail: newProjectData.thumbnail.trim(),
         ownerAvatar: newProjectData.ownerAvatar || user.photoURL || `https://ui-avatars.com/api/?name=${encodeURIComponent(user.displayName || 'Anonymous')}`,
       });
 
       const sanitizedProjectData = {
         ...newProjectData,
-        thumbnail: compressedImages.thumbnail ?? newProjectData.thumbnail,
+        thumbnail: compressedImages.thumbnail ?? newProjectData.thumbnail.trim(),
         ownerAvatar: compressedImages.ownerAvatar ?? newProjectData.ownerAvatar,
       };
 
@@ -643,9 +653,12 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
     if (!user) {
       throw new Error('You must be signed in to update projects.');
     }
+    if ('thumbnail' in data && !isValidAppLogo(data.thumbnail)) {
+      throw new Error('กรุณาใส่รูป Logo แอป (อัปโหลดไฟล์หรือวางลิงก์รูปภาพ) | App Logo is required.');
+    }
     try {
       const compressedImages = await enforceImageLimits({
-        thumbnail: data.thumbnail,
+        thumbnail: data.thumbnail?.trim(),
         ownerAvatar: data.ownerAvatar,
       });
 

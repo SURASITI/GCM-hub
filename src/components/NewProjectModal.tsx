@@ -5,7 +5,7 @@
 
 import { useState, useEffect } from 'react';
 import React from 'react';
-import { X, Upload, Loader2, Edit3, Trash2 } from 'lucide-react';
+import { X, Upload, Loader2, Edit3, Trash2, Image as ImageIcon } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useProjects } from '../context/ProjectContext';
 import { CATEGORIES } from '../types';
@@ -30,6 +30,7 @@ export default function NewProjectModal() {
 
   useEffect(() => {
     setSubmitError(null);
+    setErrors({});
     if (editingProject) {
       setFormData({
         title: editingProject.title,
@@ -55,10 +56,16 @@ export default function NewProjectModal() {
 
   if (!isModalOpen) return null;
 
+  const isValidLogoSource = (value: string) => {
+    const trimmed = value.trim();
+    return /^data:image\//i.test(trimmed) || /^https?:\/\/.+/i.test(trimmed);
+  };
+
   const handleClose = () => {
     setIsModalOpen(false);
     setEditingProject(null);
     setSubmitError(null);
+    setErrors({});
   };
 
   const validate = () => {
@@ -67,6 +74,11 @@ export default function NewProjectModal() {
     if (!formData.team.trim()) newErrors.team = 'Owner name is required';
     if (!formData.description.trim()) newErrors.description = 'Description is required';
     if (!formData.projectUrl.trim()) newErrors.projectUrl = 'App URL is required';
+    if (!formData.thumbnail.trim()) {
+      newErrors.thumbnail = 'กรุณาใส่รูป Logo แอป (อัปโหลดไฟล์หรือวางลิงก์รูปภาพ) | App Logo is required';
+    } else if (!isValidLogoSource(formData.thumbnail)) {
+      newErrors.thumbnail = 'ลิงก์รูป Logo ไม่ถูกต้อง กรุณาอัปโหลดไฟล์หรือใช้ลิงก์ https:// | Invalid Logo URL';
+    }
     
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
@@ -80,10 +92,20 @@ export default function NewProjectModal() {
       try {
         const compressed = await compressImage(file, THUMBNAIL_COMPRESS_OPTIONS);
         setFormData((prev) => ({ ...prev, thumbnail: compressed }));
+        setErrors((prev) => {
+          const next = { ...prev };
+          delete next.thumbnail;
+          return next;
+        });
       } catch (error) {
         console.error("Error compressing thumbnail:", error);
+        setErrors((prev) => ({
+          ...prev,
+          thumbnail: 'ไม่สามารถประมวลผลไฟล์รูป Logo ได้ กรุณาลองไฟล์อื่น | Failed to process Logo image',
+        }));
       } finally {
         setIsProcessingImage(false);
+        e.target.value = '';
       }
     }
   };
@@ -100,12 +122,14 @@ export default function NewProjectModal() {
         console.error("Error compressing owner avatar:", error);
       } finally {
         setIsProcessingImage(false);
+        e.target.value = '';
       }
     }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isProcessingImage) return;
     if (!validate()) return;
 
     setIsSubmitting(true);
@@ -113,8 +137,8 @@ export default function NewProjectModal() {
     
     try {
       // Enforce Ultra-Compact WebP limits on base64 & remote URLs
-      let finalThumbnail = formData.thumbnail;
-      let finalOwnerAvatar = formData.ownerAvatar;
+      let finalThumbnail = formData.thumbnail.trim();
+      let finalOwnerAvatar = formData.ownerAvatar.trim();
 
       if (finalThumbnail && finalThumbnail.startsWith('data:image/')) {
         try {
@@ -122,6 +146,15 @@ export default function NewProjectModal() {
         } catch (err) {
           console.warn("Failed to re-compress thumbnail, using original:", err);
         }
+      }
+
+      if (!finalThumbnail || !isValidLogoSource(finalThumbnail)) {
+        setErrors((prev) => ({
+          ...prev,
+          thumbnail: 'กรุณาใส่รูป Logo แอป (อัปโหลดไฟล์หรือวางลิงก์รูปภาพ) | App Logo is required',
+        }));
+        setIsSubmitting(false);
+        return;
       }
 
       if (finalOwnerAvatar && finalOwnerAvatar.startsWith('data:image/')) {
@@ -132,15 +165,13 @@ export default function NewProjectModal() {
         }
       }
 
-      const defaultThumb = 'https://images.unsplash.com/photo-1664575602554-2087b04935a5?auto=format&fit=crop&q=55&fm=webp&w=400';
-
       if (editingProject) {
         await updateProject(editingProject.id, {
           title: formData.title,
           team: formData.team,
           category: formData.category,
           description: formData.description,
-          thumbnail: finalThumbnail || defaultThumb,
+          thumbnail: finalThumbnail,
           projectUrl: formData.projectUrl,
           ownerAvatar: finalOwnerAvatar || user?.photoURL || `https://ui-avatars.com/api/?name=${encodeURIComponent(formData.team || 'User')}`,
         });
@@ -152,7 +183,7 @@ export default function NewProjectModal() {
           team: formData.team,
           category: formData.category,
           description: formData.description,
-          thumbnail: finalThumbnail || defaultThumb,
+          thumbnail: finalThumbnail,
           projectUrl: formData.projectUrl,
           ownerAvatar: finalOwnerAvatar || user?.photoURL || `https://ui-avatars.com/api/?name=${encodeURIComponent(formData.team || 'User')}`,
         });
@@ -296,21 +327,40 @@ export default function NewProjectModal() {
               </div>
 
               <div>
-                <label className="block text-sm font-bold text-slate-700 mb-2">App Picture</label>
+                <div className="flex flex-wrap items-baseline justify-between gap-2 mb-2">
+                  <label className="block text-sm font-bold text-slate-700">
+                    App Logo (รูปโลโก้แอป) <span className="text-rose-500">*</span>
+                  </label>
+                  <span className="text-[11px] text-slate-500">
+                    กรุณาใส่รูปโลโก้ที่สื่อถึงแอปของคุณ
+                  </span>
+                </div>
                 <div className="flex gap-4 items-start">
                   <div className="flex-1">
                     <input
                       type="text"
                       value={formData.thumbnail}
-                      onChange={(e) => setFormData({ ...formData, thumbnail: e.target.value })}
-                      placeholder="Paste image URL..."
-                      className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-2xl focus:ring-2 focus:ring-indigo-500 transition-all outline-none text-sm"
+                      onChange={(e) => {
+                        const value = e.target.value;
+                        setFormData({ ...formData, thumbnail: value });
+                        if (errors.thumbnail && value.trim()) {
+                          setErrors((prev) => {
+                            const next = { ...prev };
+                            delete next.thumbnail;
+                            return next;
+                          });
+                        }
+                      }}
+                      placeholder="อัปโหลดไฟล์รูป Logo หรือวางลิงก์รูปภาพ (https://...)..."
+                      className={`w-full px-4 py-3 bg-slate-50 border rounded-2xl focus:ring-2 focus:ring-indigo-500 transition-all outline-none text-sm ${
+                        errors.thumbnail ? 'border-red-300 bg-red-50' : 'border-slate-100'
+                      }`}
                     />
                     <div className="mt-2 flex flex-wrap items-center gap-2">
                        <span className="text-[10px] text-slate-400 font-bold uppercase">or</span>
                        <label className="cursor-pointer text-[10px] font-bold text-indigo-600 hover:text-indigo-700 uppercase tracking-wider flex items-center gap-1">
                          {isProcessingImage ? <Loader2 className="w-3 h-3 animate-spin" /> : <Upload className="w-3 h-3" />}
-                         {isProcessingImage ? 'Optimizing...' : 'Upload File'}
+                         {isProcessingImage ? 'Optimizing...' : 'Upload Logo File'}
                          <input type="file" className="hidden" accept="image/*" onChange={handleFileChange} disabled={isProcessingImage} />
                        </label>
                        <span className="text-[10px] text-emerald-600 font-semibold">
@@ -322,10 +372,24 @@ export default function NewProjectModal() {
                          </span>
                        )}
                     </div>
+                    {errors.thumbnail && (
+                      <p className="text-red-500 text-[11px] font-bold mt-1.5">{errors.thumbnail}</p>
+                    )}
                   </div>
-                  {formData.thumbnail && (
-                    <div className="w-20 h-20 rounded-2xl overflow-hidden border border-slate-100 bg-slate-50 flex-shrink-0">
-                      <img src={formData.thumbnail} alt="Preview" className="w-full h-full object-cover" />
+                  {formData.thumbnail ? (
+                    <div className="w-20 h-20 rounded-2xl overflow-hidden border border-slate-200 bg-slate-50 flex-shrink-0 p-1.5 flex items-center justify-center">
+                      <img src={formData.thumbnail} alt="Logo Preview" className="w-full h-full object-contain" />
+                    </div>
+                  ) : (
+                    <div
+                      className={`w-20 h-20 rounded-2xl border-2 border-dashed flex-shrink-0 flex flex-col items-center justify-center gap-1 text-[10px] font-semibold ${
+                        errors.thumbnail
+                          ? 'border-red-300 bg-red-50/70 text-red-400'
+                          : 'border-slate-200 bg-slate-50 text-slate-400'
+                      }`}
+                    >
+                      <ImageIcon className="w-5 h-5" />
+                      <span>Logo</span>
                     </div>
                   )}
                 </div>
@@ -408,7 +472,7 @@ export default function NewProjectModal() {
                   </button>
                   <button
                     type="submit"
-                    disabled={isSubmitting}
+                    disabled={isSubmitting || isProcessingImage}
                     className="flex-1 sm:flex-initial px-6 py-3 bg-indigo-600 text-white font-bold rounded-2xl shadow-lg shadow-indigo-100 flex items-center justify-center gap-2 hover:bg-indigo-700 transition-all disabled:opacity-70 text-sm"
                   >
                     {isSubmitting ? (
